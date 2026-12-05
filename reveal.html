@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your Secret Santa</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+         background:radial-gradient(circle at 50% 30%, #2a6b4a, #123d29); color:#fff; padding:20px; }
+  .card { background:#fff; color:#222; border-radius:16px; padding:36px 28px; max-width:420px; width:100%;
+          text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.35); }
+  h1 { margin:0 0 8px; font-size:1.5rem; }
+  p { color:#555; margin:0 0 20px; }
+  .gift { font-size:64px; margin-bottom:12px; transition:transform .4s; }
+  button { background:#b3261e; color:#fff; border:0; border-radius:10px; padding:14px 22px; font-size:1rem;
+           font-weight:700; cursor:pointer; }
+  .name { font-size:2rem; font-weight:800; color:#b3261e; margin:8px 0 16px; }
+  .note { background:#f6f1ea; border-radius:8px; padding:10px 12px; color:#444; font-size:.9rem; }
+  .small { font-size:.8rem; color:#888; margin-top:18px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="bad" hidden>
+    <div class="gift">🤔</div>
+    <h1>Link not recognised</h1>
+    <p>Ask the organiser to resend your personal link.</p>
+  </div>
+
+  <div id="intro" hidden>
+    <div class="gift" id="gift">🎁</div>
+    <h1 id="hello"></h1>
+    <p>Make sure no one's looking over your shoulder.</p>
+    <button id="reveal">Reveal my person</button>
+  </div>
+
+  <div id="result" hidden>
+    <div class="gift">🎅</div>
+    <p>You're buying a gift for</p>
+    <div class="name" id="recipient"></div>
+    <div class="note" id="note" hidden></div>
+    <p class="small">Keep it secret! This link is only for you.</p>
+  </div>
+</div>
+
+<script>
+function decode(token) {
+  const b64 = token.replace(/-/g,'+').replace(/_/g,'/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  const key = bytes.slice(0, 8), data = bytes.slice(8);
+  const plain = data.map((b, i) => b ^ key[i % key.length]);
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+let info = null;
+try { info = decode(location.hash.slice(1)); } catch {}
+
+if (!info || !info.g || !info.r) {
+  document.getElementById('bad').hidden = false;
+} else {
+  document.getElementById('hello').textContent = `Hi ${info.g}!`;
+  document.getElementById('intro').hidden = false;
+  document.getElementById('reveal').onclick = () => {
+    document.getElementById('intro').hidden = true;
+    document.getElementById('recipient').textContent = info.r;
+    if (info.n) { const n = document.getElementById('note'); n.textContent = info.n; n.hidden = false; }
+    document.getElementById('result').hidden = false;
+  };
+}
+</script>
+</body>
+</html>

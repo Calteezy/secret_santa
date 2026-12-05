@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Secret Santa – Organiser</title>
+<style>
+  :root { --red:#b3261e; --green:#1f6f43; --bg:#fbf7f2; --ink:#222; --muted:#666; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:720px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { margin:0 0 4px; color:var(--red); }
+  p.sub { margin:0 0 24px; color:var(--muted); }
+  section { background:#fff; border:1px solid #e6dfd6; border-radius:12px; padding:20px; margin-bottom:20px; }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:10px 0 4px; }
+  input[type=text] { width:100%; padding:10px 12px; border:1px solid #d6cec4; border-radius:8px; font-size:1rem; }
+  .names { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { cursor:pointer; border:0; border-radius:8px; padding:10px 16px; font-size:.95rem; font-weight:600; }
+  .primary { background:var(--green); color:#fff; }
+  .ghost { background:#efe9e1; color:var(--ink); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .link { display:flex; align-items:center; gap:8px; padding:10px 0; border-top:1px solid #f0ebe4; }
+  .link:first-child { border-top:0; }
+  .link .who { width:110px; font-weight:600; flex-shrink:0; }
+  .link input { flex:1; font-size:.8rem; color:var(--muted); background:#faf8f5; }
+  .link button { padding:8px 12px; font-size:.85rem; }
+  .pairs { margin:12px 0 0; padding-left:20px; }
+  .err { color:var(--red); margin-top:10px; font-size:.9rem; }
+  .hint { font-size:.8rem; color:var(--muted); margin-top:10px; }
+  @media (max-width:520px){ .names{grid-template-columns:1fr;} .link{flex-wrap:wrap;} .link .who{width:100%;} }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎅 Secret Santa</h1>
+  <p class="sub">Organiser page. Enter the names, run the draw, then send each person their own link.</p>
+
+  <section>
+    <h2>Participants</h2>
+    <div class="names" id="names"></div>
+    <label for="note">Note shown to everyone (optional)</label>
+    <input type="text" id="note" placeholder="e.g. Budget $50 · Swap on 24 Dec">
+    <div class="row">
+      <button class="primary" id="draw">🎲 Randomise</button>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <section id="results" hidden>
+    <h2>Personal links</h2>
+    <div id="links"></div>
+    <p class="hint">Each link only reveals that person's recipient. Opening someone else's link will show you their assignment.</p>
+    <div class="row">
+      <button class="ghost" id="toggle">👀 Show all pairings</button>
+      <button class="ghost" id="clear">Clear draw</button>
+    </div>
+    <ol class="pairs" id="pairs" hidden></ol>
+  </section>
+</main>
+
+<script>
+const DEFAULT_NAMES = ['Callum', 'Holly', 'Marcia', 'Margaux', 'Quinn'];
+const COUNT = DEFAULT_NAMES.length;
+const STORE = 'secret-santa-v1';
+
+// ---------- encoding (keeps names out of plain sight in the URL) ----------
+function b64url(bytes) {
+  let s = ''; bytes.forEach(b => s += String.fromCharCode(b));
+  return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function encode(obj) {
+  const data = new TextEncoder().encode(JSON.stringify(obj));
+  const key = crypto.getRandomValues(new Uint8Array(8));
+  const out = new Uint8Array(key.length + data.length);
+  out.set(key);
+  data.forEach((b, i) => out[key.length + i] = b ^ key[i % key.length]);
+  return b64url(out);
+}
+
+// ---------- draw: random derangement (nobody gets themselves) ----------
+function randInt(n) { // unbiased
+  const max = Math.floor(0x100000000 / n) * n; const a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= max);
+  return a[0] % n;
+}
+function derange(list) {
+  // Sattolo's algorithm: a uniformly random single cycle, so no one draws themselves
+  const order = list.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = randInt(i);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const pairs = [];
+  for (let i = 0; i < order.length; i++) pairs.push([list[order[i]], list[order[(i + 1) % order.length]]]);
+  return pairs;
+}
+
+// ---------- UI ----------
+const namesEl = document.getElementById('names');
+for (let i = 0; i < COUNT; i++) {
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.placeholder = `Person ${i + 1}`; inp.maxLength = 40;
+  inp.value = DEFAULT_NAMES[i];
+  namesEl.appendChild(inp);
+}
+const inputs = [...namesEl.querySelectorAll('input')];
+const noteEl = document.getElementById('note');
+const errEl = document.getElementById('err');
+
+function revealUrl(token) {
+  return new URL('reveal.html', location.href).href.split('#')[0] + '#' + token;
+}
+
+function render(state) {
+  const linksEl = document.getElementById('links');
+  const pairsEl = document.getElementById('pairs');
+  linksEl.innerHTML = ''; pairsEl.innerHTML = '';
+  state.links.forEach(({ giver, token }) => {
+    const row = document.createElement('div'); row.className = 'link';
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = giver;
+    const url = document.createElement('input'); url.type = 'text'; url.readOnly = true; url.value = revealUrl(token);
+    const copy = document.createElement('button'); copy.className = 'ghost'; copy.textContent = 'Copy';
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url.value); } catch { url.select(); document.execCommand('copy'); }
+      copy.textContent = 'Copied ✓'; setTimeout(() => copy.textContent = 'Copy', 1500);
+    };
+    row.append(who, url, copy); linksEl.appendChild(row);
+  });
+  state.pairs.forEach(([g, r]) => {
+    const li = document.createElement('li'); li.textContent = `${g} → ${r}`; pairsEl.appendChild(li);
+  });
+  document.getElementById('results').hidden = false;
+  pairsEl.hidden = true;
+  document.getElementById('toggle').textContent = '👀 Show all pairings';
+}
+
+document.getElementById('draw').onclick = () => {
+  errEl.textContent = '';
+  const names = inputs.map(i => i.value.trim());
+  if (names.some(n => !n)) { errEl.textContent = 'Fill in all the names.'; return; }
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { errEl.textContent = 'Names must be unique.'; return; }
+  const existing = load();
+  if (existing && !confirm('This replaces the current draw and makes every link already sent invalid. Continue?')) return;
+  const note = noteEl.value.trim();
+  const pairs = derange(names);
+  const links = pairs.map(([giver, recipient]) => ({ giver, token: encode({ g: giver, r: recipient, n: note }) }));
+  const state = { names, note, pairs, links };
+  try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {}
+  render(state);
+};
+
+document.getElementById('toggle').onclick = (e) => {
+  const p = document.getElementById('pairs');
+  if (p.hidden && !confirm('This shows who has who. Show anyway?')) return;
+  p.hidden = !p.hidden;
+  e.target.textContent = p.hidden ? '👀 Show all pairings' : '🙈 Hide pairings';
+};
+
+document.getElementById('clear').onclick = () => {
+  if (!confirm('Clear the saved draw from this browser?')) return;
+  try { localStorage.removeItem(STORE); } catch {}
+  document.getElementById('results').hidden = true;
+};
+
+function load() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
+const saved = load();
+if (saved) {
+  saved.names.forEach((n, i) => inputs[i] && (inputs[i].value = n));
+  noteEl.value = saved.note || '';
+  render(saved);
+}
+</script>
+</body>
+</html>

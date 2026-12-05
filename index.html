@@ -117,7 +117,10 @@ function render(state) {
   const linksEl = document.getElementById('links');
   const pairsEl = document.getElementById('pairs');
   linksEl.innerHTML = ''; pairsEl.innerHTML = '';
-  state.links.forEach(({ giver, token }) => {
+  // Always list links in the order the names were entered, never draw order,
+  // so the list itself gives nothing away.
+  const ordered = [...state.links].sort((a, b) => state.names.indexOf(a.giver) - state.names.indexOf(b.giver));
+  ordered.forEach(({ giver, token }) => {
     const row = document.createElement('div'); row.className = 'link';
     const who = document.createElement('span'); who.className = 'who'; who.textContent = giver;
     const url = document.createElement('input'); url.type = 'text'; url.readOnly = true; url.value = revealUrl(token);
@@ -128,7 +131,7 @@ function render(state) {
     };
     row.append(who, url, copy); linksEl.appendChild(row);
   });
-  state.pairs.forEach(([g, r]) => {
+  [...state.pairs].sort((a, b) => state.names.indexOf(a[0]) - state.names.indexOf(b[0])).forEach(([g, r]) => {
     const li = document.createElement('li'); li.textContent = `${g} → ${r}`; pairsEl.appendChild(li);
   });
   document.getElementById('results').hidden = false;
@@ -145,7 +148,9 @@ document.getElementById('draw').onclick = () => {
   if (existing && !confirm('This replaces the current draw and makes every link already sent invalid. Continue?')) return;
   const note = noteEl.value.trim();
   const pairs = derange(names);
-  const links = pairs.map(([giver, recipient]) => ({ giver, token: encode({ g: giver, r: recipient, n: note }) }));
+  const links = pairs
+    .map(([giver, recipient]) => ({ giver, token: encode({ g: giver, r: recipient, n: note }) }))
+    .sort((a, b) => names.indexOf(a.giver) - names.indexOf(b.giver));
   const state = { names, note, pairs, links };
   try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {}
   render(state);
